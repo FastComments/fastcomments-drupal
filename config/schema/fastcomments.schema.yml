@@ -34,3 +34,11 @@ field.value.fastcomments_comment:
     identifier:
       type: string
       label: 'Comment thread identifier'
+
+field.formatter.settings.fastcomments_comment:
+  type: mapping
+  label: 'FastComments Widget format settings'
+  mapping:
+    commenting_style:
+      type: string
+      label: 'Commenting style'
