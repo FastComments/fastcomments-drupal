@@ -2,6 +2,18 @@
 
 Integrates the [FastComments](https://fastcomments.com) commenting widget with Drupal 10/11, replacing native Drupal comments with a fast, real-time commenting system.
 
+## AI coding agents
+
+[![skills.sh](https://skills.sh/b/fastcomments/skills)](https://skills.sh/fastcomments/skills)
+
+Give your coding agent the FastComments context it needs - widgets, configuration, Secure SSO, the REST API, and the SDKs:
+
+```bash
+npx skills add fastcomments/skills
+```
+
+Works with Claude Code, Codex, Cursor, Copilot, Gemini, and every other agent the [skills CLI](https://github.com/vercel-labs/skills) supports.
+
 ## Installation
 
 1. Place this module in your Drupal site's `modules/custom/fastcomments/` directory (or install via Composer: `composer require drupal/fcom`).
