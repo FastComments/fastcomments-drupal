@@ -12,4 +12,6 @@ fastcomments.webhook:
     _controller: '\Drupal\fastcomments\Controller\FastCommentsWebhookController::handleWebhook'
   methods: [PUT, DELETE]
   requirements:
+    # FastComments calls this anonymously; the controller authenticates every
+    # request with an HMAC signature over the body using the API secret.
     _access: 'TRUE'

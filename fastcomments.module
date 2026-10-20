@@ -19,8 +19,6 @@ use Drupal\fastcomments\Hook\FastCommentsHooks;
 
 /**
  * Implements hook_help().
- *
- * @phpstan-ignore-next-line
  */
 #[LegacyHook]
 function fastcomments_help($route_name, RouteMatchInterface $route_match) {
@@ -29,8 +27,6 @@ function fastcomments_help($route_name, RouteMatchInterface $route_match) {
 
 /**
  * Implements hook_theme().
- *
- * @phpstan-ignore-next-line
  */
 #[LegacyHook]
 function fastcomments_theme(): array {
@@ -39,8 +35,6 @@ function fastcomments_theme(): array {
 
 /**
  * Implements hook_entity_extra_field_info().
- *
- * @phpstan-ignore-next-line
  */
 #[LegacyHook]
 function fastcomments_entity_extra_field_info(): array {
@@ -48,9 +42,15 @@ function fastcomments_entity_extra_field_info(): array {
 }
 
 /**
+ * Implements hook_views_data_alter().
+ */
+#[LegacyHook]
+function fastcomments_views_data_alter(array &$data): void {
+  \Drupal::service(FastCommentsHooks::class)->viewsDataAlter($data);
+}
+
+/**
  * Implements hook_entity_view().
- *
- * @phpstan-ignore-next-line
  */
 #[LegacyHook]
 function fastcomments_entity_view(array &$build, EntityInterface $entity, EntityViewDisplayInterface $display, $view_mode): void {
@@ -59,8 +59,6 @@ function fastcomments_entity_view(array &$build, EntityInterface $entity, Entity
 
 /**
  * Implements hook_entity_update().
- *
- * @phpstan-ignore-next-line
  */
 #[LegacyHook]
 function fastcomments_entity_update(EntityInterface $entity): void {
@@ -69,8 +67,6 @@ function fastcomments_entity_update(EntityInterface $entity): void {
 
 /**
  * Implements hook_entity_delete().
- *
- * @phpstan-ignore-next-line
  */
 #[LegacyHook]
 function fastcomments_entity_delete(EntityInterface $entity): void {
@@ -79,8 +75,6 @@ function fastcomments_entity_delete(EntityInterface $entity): void {
 
 /**
  * Implements hook_mail().
- *
- * @phpstan-ignore-next-line
  */
 #[LegacyHook]
 function fastcomments_mail($key, &$message, $params): void {

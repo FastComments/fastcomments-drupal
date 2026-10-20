@@ -5,13 +5,20 @@ services:
   logger.channel.fastcomments:
     parent: logger.channel_base
     arguments: ['fastcomments']
+  fastcomments.credentials:
+    class: Drupal\fastcomments\Service\FastCommentsCredentials
+    # key.repository is optional: it only exists when the Key module is installed.
+    arguments: ['@config.factory', '@?key.repository']
+  Drupal\fastcomments\Service\FastCommentsCredentials: '@fastcomments.credentials'
   fastcomments.sso_service:
     class: Drupal\fastcomments\Service\FastCommentsSsoService
-    arguments: ['@current_user', '@config.factory', '@entity_type.manager', '@file_url_generator', '@module_handler']
+    arguments: ['@current_user', '@config.factory', '@entity_type.manager', '@file_url_generator', '@module_handler', '@fastcomments.credentials']
+  Drupal\fastcomments\Service\FastCommentsSsoService: '@fastcomments.sso_service'
   fastcomments.widget_renderer:
     class: Drupal\fastcomments\Service\FastCommentsWidgetRenderer
     arguments: ['@config.factory', '@fastcomments.sso_service', '@language_manager']
+  Drupal\fastcomments\Service\FastCommentsWidgetRenderer: '@fastcomments.widget_renderer'
   fastcomments.api_client:
     class: Drupal\fastcomments\Service\FastCommentsApiClient
-    arguments: ['@http_client', '@config.factory', '@logger.channel.fastcomments']
+    arguments: ['@http_client', '@config.factory', '@fastcomments.credentials']
   Drupal\fastcomments\Service\FastCommentsApiClient: '@fastcomments.api_client'

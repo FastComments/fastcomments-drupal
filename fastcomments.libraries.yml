@@ -13,6 +13,15 @@ widget:
     - core/drupalSettings
     - core/once
 
+simple_widget:
+  version: 1.0
+  js:
+    js/fastcomments-simple-widget.js: {}
+  dependencies:
+    - core/drupal
+    - core/drupalSettings
+    - core/once
+
 comment_count:
   version: 1.0
   js:

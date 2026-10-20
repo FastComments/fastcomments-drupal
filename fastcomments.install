@@ -5,36 +5,21 @@
  * Install, update, and requirements for the FastComments module.
  */
 
-use Drupal\Core\Url;
+use Drupal\Core\Hook\Attribute\LegacyRequirementsHook;
+use Drupal\fastcomments\Hook\FastCommentsHooks;
 
 /**
  * Implements hook_requirements().
+ *
+ * Runtime requirements live in FastCommentsHooks::runtimeRequirements(); this
+ * shim serves cores without hook_runtime_requirements.
  */
-function fastcomments_requirements($phase) {
-  $requirements = [];
-
+#[LegacyRequirementsHook]
+function fastcomments_requirements($phase): array {
   if ($phase === 'runtime') {
-    $config = \Drupal::config('fastcomments.settings');
-    $tenant_id = $config->get('tenant_id');
-
-    $requirements['fastcomments_tenant_id'] = [
-      'title' => t('FastComments'),
-    ];
-
-    if (empty($tenant_id)) {
-      $requirements['fastcomments_tenant_id']['value'] = t('Not configured');
-      $requirements['fastcomments_tenant_id']['description'] = t('FastComments Tenant ID is not set. <a href=":url">Configure FastComments</a> to enable the commenting widget.', [
-        ':url' => Url::fromRoute('fastcomments.settings')->toString(),
-      ]);
-      $requirements['fastcomments_tenant_id']['severity'] = REQUIREMENT_WARNING;
-    }
-    else {
-      $requirements['fastcomments_tenant_id']['value'] = t('Configured (Tenant ID: @id)', ['@id' => $tenant_id]);
-      $requirements['fastcomments_tenant_id']['severity'] = REQUIREMENT_OK;
-    }
+    return \Drupal::service(FastCommentsHooks::class)->runtimeRequirements();
   }
-
-  return $requirements;
+  return [];
 }
 
 /**
@@ -51,5 +36,15 @@ function fastcomments_update_10001() {
   $config = \Drupal::configFactory()->getEditable('fastcomments.settings');
   if ($config->get('email_notifications') === NULL) {
     $config->set('email_notifications', FALSE)->save();
+  }
+}
+
+/**
+ * Add api_secret_key config for existing installs.
+ */
+function fastcomments_update_10002() {
+  $config = \Drupal::configFactory()->getEditable('fastcomments.settings');
+  if ($config->get('api_secret_key') === NULL) {
+    $config->set('api_secret_key', '')->save();
   }
 }

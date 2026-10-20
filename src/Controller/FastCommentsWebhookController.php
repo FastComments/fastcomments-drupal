@@ -4,11 +4,12 @@ namespace Drupal\fastcomments\Controller;
 
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Mail\MailManagerInterface;
+use Drupal\fastcomments\Service\FastCommentsCredentials;
+use Drupal\user\EntityOwnerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
-use Drupal\user\EntityOwnerInterface;
 
 /**
  * Handles incoming webhooks from FastComments.
@@ -17,10 +18,18 @@ class FastCommentsWebhookController extends ControllerBase {
 
   /**
    * Constructs a FastCommentsWebhookController.
+   *
+   * @param \Drupal\Core\Mail\MailManagerInterface $mailManager
+   *   The mail manager.
+   * @param \Psr\Log\LoggerInterface $logger
+   *   The fastcomments logger channel.
+   * @param \Drupal\fastcomments\Service\FastCommentsCredentials $credentials
+   *   The credentials resolver.
    */
   public function __construct(
     protected MailManagerInterface $mailManager,
     protected LoggerInterface $logger,
+    protected FastCommentsCredentials $credentials,
   ) {}
 
   /**
@@ -30,6 +39,7 @@ class FastCommentsWebhookController extends ControllerBase {
     return new static(
       $container->get('plugin.manager.mail'),
       $container->get('logger.channel.fastcomments'),
+      $container->get('fastcomments.credentials'),
     );
   }
 
@@ -37,10 +47,9 @@ class FastCommentsWebhookController extends ControllerBase {
    * Handles incoming webhook requests from FastComments.
    */
   public function handleWebhook(Request $request): JsonResponse {
-    $config = $this->config('fastcomments.settings');
-    $apiSecret = $config->get('api_secret');
+    $apiSecret = $this->credentials->getApiSecret();
 
-    if (empty($apiSecret)) {
+    if ($apiSecret === '') {
       $this->logger->error('FastComments webhook received but API secret is not configured.');
       return new JsonResponse(['error' => 'Not configured'], 500);
     }
@@ -67,71 +76,49 @@ class FastCommentsWebhookController extends ControllerBase {
     }
 
     $payload = json_decode($body, TRUE);
-    if (!is_array($payload) || empty($payload['urlId'])) {
+    if (!is_array($payload) || empty($payload['urlId']) || !is_string($payload['urlId'])) {
       return new JsonResponse(['error' => 'Invalid payload'], 400);
     }
 
-    // Check if email notifications are enabled.
-    if (!$config->get('email_notifications')) {
+    if (!$this->config('fastcomments.settings')->get('email_notifications')) {
       return new JsonResponse(['status' => 'ok']);
     }
 
-    $urlId = $payload['urlId'];
-
-    // Parse urlId: expect 'drupal-{entityType}-{entityId}'.
-    $parts = explode('-', $urlId, 3);
+    // Only 'drupal-{entityType}-{entityId}' identifiers map to an entity.
+    $parts = explode('-', $payload['urlId'], 3);
     if (count($parts) !== 3 || $parts[0] !== 'drupal') {
-      // Custom identifier — can't map to a Drupal entity.
       return new JsonResponse(['status' => 'ok']);
     }
 
-    $entityType = $parts[1];
-    $entityId = $parts[2];
-
-    try {
-      $entity = $this->entityTypeManager()->getStorage($entityType)->load($entityId);
-      if (!$entity) {
-        return new JsonResponse(['status' => 'ok']);
-      }
-
-      if (!($entity instanceof EntityOwnerInterface)) {
-        return new JsonResponse(['status' => 'ok']);
-      }
-
-      $owner = $entity->getOwner();
-      if (!$owner) {
-        return new JsonResponse(['status' => 'ok']);
-      }
-
-      $email = $owner->getEmail();
-      if (empty($email)) {
-        return new JsonResponse(['status' => 'ok']);
-      }
-
-      $params = [
-        'entity_title' => $entity->label(),
-        // commenterName and commentHTML are sanitized by
-        // FastComments server-side.
-        'commenter_name' => $payload['commenterName'] ?? 'Someone',
-        'comment_text' => $payload['commentHTML'] ?? '',
-      ];
-
-      if ($entity->hasLinkTemplate('canonical')) {
-        $params['entity_url'] = $entity->toUrl('canonical', ['absolute' => TRUE])->toString();
-      }
-      else {
-        $params['entity_url'] = '';
-      }
-
-      $this->mailManager->mail('fastcomments', 'new_comment', $email, $owner->getPreferredLangcode(), $params);
+    [, $entityType, $entityId] = $parts;
+    if (!$this->entityTypeManager()->hasDefinition($entityType)) {
+      return new JsonResponse(['status' => 'ok']);
     }
-    catch (\Exception $e) {
-      $this->logger->error('FastComments webhook error processing entity @type/@id: @message', [
-        '@type' => $entityType,
-        '@id' => $entityId,
-        '@message' => $e->getMessage(),
-      ]);
+
+    $entity = $this->entityTypeManager()->getStorage($entityType)->load($entityId);
+    if (!$entity instanceof EntityOwnerInterface) {
+      return new JsonResponse(['status' => 'ok']);
     }
+
+    $owner = $entity->getOwner();
+    if ($owner === NULL) {
+      return new JsonResponse(['status' => 'ok']);
+    }
+
+    $email = $owner->getEmail();
+    if (empty($email)) {
+      return new JsonResponse(['status' => 'ok']);
+    }
+
+    $params = [
+      'entity_title' => $entity->label(),
+      // commenterName and commentHTML are sanitized by FastComments.
+      'commenter_name' => $payload['commenterName'] ?? 'Someone',
+      'comment_text' => $payload['commentHTML'] ?? '',
+      'entity_url' => $entity->hasLinkTemplate('canonical') ? $entity->toUrl('canonical', ['absolute' => TRUE])->toString() : '',
+    ];
+
+    $this->mailManager->mail('fastcomments', 'new_comment', $email, $owner->getPreferredLangcode(), $params);
 
     return new JsonResponse(['status' => 'ok']);
   }

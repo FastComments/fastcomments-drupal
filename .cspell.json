@@ -4,10 +4,17 @@
         "collabchat",
         "dedup",
         "Disqus",
+        "drush",
+        "fastcomments",
+        "fcom",
+        "HMAC",
         "horizontalscrolling",
         "imagechat",
+        "langcode",
         "livestreams",
         "livechat",
-        "allowtransparency"
+        "noscript",
+        "allowtransparency",
+        "unconfigured"
     ]
 }

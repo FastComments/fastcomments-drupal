@@ -2,9 +2,13 @@
 
 namespace Drupal\fastcomments\Form;
 
+use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Config\TypedConfigManagerInterface;
 use Drupal\Core\Form\ConfigFormBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Url;
+use Drupal\fastcomments\Service\FastCommentsCredentials;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * Configuration form for FastComments settings.
@@ -12,23 +16,52 @@ use Drupal\Core\Url;
 class FastCommentsSettingsForm extends ConfigFormBase {
 
   /**
+   * Constructs a FastCommentsSettingsForm.
+   *
+   * @param \Drupal\Core\Config\ConfigFactoryInterface $config_factory
+   *   The config factory.
+   * @param \Drupal\Core\Config\TypedConfigManagerInterface $typedConfigManager
+   *   The typed config manager.
+   * @param \Drupal\fastcomments\Service\FastCommentsCredentials $credentials
+   *   The credentials resolver.
+   */
+  public function __construct(
+    ConfigFactoryInterface $config_factory,
+    TypedConfigManagerInterface $typedConfigManager,
+    protected FastCommentsCredentials $credentials,
+  ) {
+    parent::__construct($config_factory, $typedConfigManager);
+  }
+
+  /**
    * {@inheritdoc}
    */
-  protected function getEditableConfigNames() {
+  public static function create(ContainerInterface $container): static {
+    return new static(
+      $container->get('config.factory'),
+      $container->get('config.typed'),
+      $container->get('fastcomments.credentials'),
+    );
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function getEditableConfigNames(): array {
     return ['fastcomments.settings'];
   }
 
   /**
    * {@inheritdoc}
    */
-  public function getFormId() {
+  public function getFormId(): string {
     return 'fastcomments_settings_form';
   }
 
   /**
    * {@inheritdoc}
    */
-  public function buildForm(array $form, FormStateInterface $form_state) {
+  public function buildForm(array $form, FormStateInterface $form_state): array {
     $form['tenant_id'] = [
       '#type' => 'textfield',
       '#title' => $this->t('Tenant ID'),
@@ -37,12 +70,43 @@ class FastCommentsSettingsForm extends ConfigFormBase {
       '#required' => TRUE,
     ];
 
-    $form['api_secret'] = [
-      '#type' => 'textfield',
+    $form['api_secret_group'] = [
+      '#type' => 'details',
       '#title' => $this->t('API Secret'),
-      '#description' => $this->t('Your FastComments API Secret. Required for Secure SSO, webhook verification, and page sync. Find this under <a href="https://fastcomments.com/auth/my-account/api" target="_blank">Settings &gt; API/SSO</a> (or <a href="https://eu.fastcomments.com/auth/my-account/api" target="_blank">EU</a>).'),
-      '#config_target' => 'fastcomments.settings:api_secret',
+      '#open' => TRUE,
+      '#description' => $this->t('Required for Secure SSO, webhook verification, and page sync. Find it under <a href="https://fastcomments.com/auth/my-account/api" target="_blank">Settings &gt; API/SSO</a> (or <a href="https://eu.fastcomments.com/auth/my-account/api" target="_blank">EU</a>).'),
     ];
+
+    $form['api_secret_group']['api_secret_status'] = [
+      '#type' => 'item',
+      '#title' => $this->t('Current source'),
+      '#markup' => $this->getSourceDescription(),
+    ];
+
+    if ($this->credentials->isKeyModuleAvailable()) {
+      $form['api_secret_group']['api_secret_key'] = [
+        '#type' => 'key_select',
+        '#title' => $this->t('API Secret key'),
+        '#description' => $this->t('A key managed by the Key module. When selected, it is used instead of any secret stored in configuration.'),
+        '#key_filters' => ['type' => 'authentication'],
+        '#empty_option' => $this->t('- None -'),
+        '#config_target' => 'fastcomments.settings:api_secret_key',
+      ];
+    }
+
+    $form['api_secret_group']['api_secret'] = [
+      '#type' => 'password',
+      '#title' => $this->t('API Secret'),
+      '#description' => $this->getPlaintextDescription(),
+      '#attributes' => ['autocomplete' => 'new-password'],
+    ];
+
+    if ($this->credentials->hasStoredConfigSecret()) {
+      $form['api_secret_group']['api_secret_clear'] = [
+        '#type' => 'checkbox',
+        '#title' => $this->t('Remove the API Secret stored in configuration'),
+      ];
+    }
 
     $form['sso_mode'] = [
       '#type' => 'select',
@@ -109,12 +173,87 @@ class FastCommentsSettingsForm extends ConfigFormBase {
   /**
    * {@inheritdoc}
    */
-  public function validateForm(array &$form, FormStateInterface $form_state) {
+  public function validateForm(array &$form, FormStateInterface $form_state): void {
     parent::validateForm($form, $form_state);
 
-    if ($form_state->getValue('sso_mode') === 'secure' && empty($form_state->getValue('api_secret'))) {
+    if ($form_state->getValue('sso_mode') !== 'secure') {
+      return;
+    }
+
+    $submitted = trim((string) $form_state->getValue('api_secret', ''));
+    $keyId = (string) $form_state->getValue('api_secret_key', '');
+    $clearing = (bool) $form_state->getValue('api_secret_clear', FALSE);
+    $keepsExisting = !$clearing && $this->credentials->hasApiSecret();
+
+    if ($submitted === '' && $keyId === '' && !$keepsExisting) {
       $form_state->setErrorByName('api_secret', $this->t('API Secret is required when SSO Mode is set to "Secure".'));
     }
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function submitForm(array &$form, FormStateInterface $form_state): void {
+    $config = $this->config('fastcomments.settings');
+    $changed = FALSE;
+
+    if ($form_state->getValue('api_secret_clear', FALSE)) {
+      $config->set('api_secret', '');
+      $changed = TRUE;
+    }
+
+    // A blank password field keeps the stored secret so the value never has
+    // to be rendered back into the page.
+    $submitted = trim((string) $form_state->getValue('api_secret', ''));
+    if ($submitted !== '') {
+      $config->set('api_secret', $submitted);
+      $changed = TRUE;
+    }
+
+    if ($changed) {
+      $config->save();
+    }
+
+    parent::submitForm($form, $form_state);
+  }
+
+  /**
+   * Describes where the API secret currently comes from.
+   */
+  protected function getSourceDescription(): string {
+    switch ($this->credentials->getApiSecretSource()) {
+      case FastCommentsCredentials::SOURCE_KEY:
+        return (string) $this->t('Provided by the Key module.');
+
+      case FastCommentsCredentials::SOURCE_OVERRIDE:
+        return (string) $this->t('Overridden in settings.php. Any value stored in configuration is ignored.');
+
+      case FastCommentsCredentials::SOURCE_CONFIG:
+        return (string) $this->t('Stored in configuration. It is included in configuration exports, so for production sites move it to the Key module or settings.php as described below.');
+
+      default:
+        return (string) $this->t('Not set. Secure SSO, webhook verification, and page sync are unavailable until a secret is provided.');
+    }
+  }
+
+  /**
+   * Describes the plaintext field and the alternatives to it.
+   */
+  protected function getPlaintextDescription(): string {
+    $parts = [];
+    if ($this->credentials->hasStoredConfigSecret()) {
+      $parts[] = $this->t('A secret is stored in configuration. Leave this field blank to keep it, or enter a new value to replace it.');
+    }
+    else {
+      $parts[] = $this->t('Stored in the fastcomments.settings configuration object.');
+    }
+    $parts[] = $this->t('To keep the secret out of exported configuration, set it in settings.php instead: <code>@override</code>', [
+      '@override' => "\$config['fastcomments.settings']['api_secret'] = 'your-secret';",
+    ]);
+    if (!$this->credentials->isKeyModuleAvailable()) {
+      $parts[] = $this->t('Alternatively, install the <a href="https://www.drupal.org/project/key" target="_blank">Key module</a> to select a managed key here.');
+    }
+    return implode(' ', $parts);
   }
 
 }

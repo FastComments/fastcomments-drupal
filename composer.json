@@ -1,11 +1,18 @@
 {
-  "name": "fastcomments/fastcomments",
+  "name": "drupal/fcom",
   "description": "Integrates the FastComments commenting widget with Drupal, replacing native comments with a fast, real-time commenting system.",
   "type": "drupal-module",
   "license": "GPL-2.0-or-later",
-  "homepage": "https://fastcomments.com",
+  "homepage": "https://www.drupal.org/project/fcom",
   "support": {
-    "issues": "https://github.com/FastComments/fastcomments-drupal/issues",
-    "source": "https://github.com/FastComments/fastcomments-drupal"
+    "issues": "https://www.drupal.org/project/issues/fcom",
+    "source": "https://git.drupalcode.org/project/fcom",
+    "docs": "https://docs.fastcomments.com/guide-installation-drupal.html"
+  },
+  "require-dev": {
+    "drupal/key": "^1.17"
+  },
+  "suggest": {
+    "drupal/key": "Store the FastComments API Secret as a managed key instead of in configuration."
   }
 }

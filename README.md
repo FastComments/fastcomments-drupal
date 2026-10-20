@@ -44,6 +44,19 @@ Navigate to **Administration > Configuration > Content > FastComments** (`/admin
 - **Site URL** - FastComments site URL (default: `https://fastcomments.com`).
 - **Email notifications** - Send an email to content authors when a new comment is posted on their content.
 
+### Storing the API Secret
+
+The API Secret can come from three places. The module resolves them in this order:
+
+1. **Key module** - Install [Key](https://www.drupal.org/project/key), create an *Authentication* key holding the secret, and select it under **API Secret key** on the settings form. The key can live in an environment variable, a file outside the web root, or any other Key provider.
+2. **settings.php override** - Keep the secret out of exported configuration entirely:
+   ```php
+   $config['fastcomments.settings']['api_secret'] = 'your-secret';
+   ```
+3. **Configuration** - Enter it in the **API Secret** field. This is the simplest option, but the value is stored in `fastcomments.settings` and included in configuration exports. The status report (`/admin/reports/status`) warns when this is the active source.
+
+The settings form shows which source is in use. Leaving the **API Secret** field blank keeps the stored value, and the **Remove the API Secret stored in configuration** checkbox deletes it, for example after moving it to the Key module or settings.php.
+
 ### Adding Comments to Content Types
 
 Add the **FastComments** field to your content types via **Structure > Content types > [type] > Manage fields**. The field has a status toggle and an optional custom identifier per entity.

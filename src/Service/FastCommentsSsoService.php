@@ -8,6 +8,8 @@ use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\File\FileUrlGeneratorInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\Url;
+use Drupal\file\FileInterface;
+use Drupal\user\UserInterface;
 
 /**
  * Handles SSO configuration for the FastComments widget.
@@ -16,6 +18,19 @@ class FastCommentsSsoService {
 
   /**
    * Constructs a FastCommentsSsoService.
+   *
+   * @param \Drupal\Core\Session\AccountProxyInterface $currentUser
+   *   The current user.
+   * @param \Drupal\Core\Config\ConfigFactoryInterface $configFactory
+   *   The config factory.
+   * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entityTypeManager
+   *   The entity type manager.
+   * @param \Drupal\Core\File\FileUrlGeneratorInterface $fileUrlGenerator
+   *   The file URL generator.
+   * @param \Drupal\Core\Extension\ModuleHandlerInterface $moduleHandler
+   *   The module handler.
+   * @param \Drupal\fastcomments\Service\FastCommentsCredentials $credentials
+   *   The credentials resolver.
    */
   public function __construct(
     protected AccountProxyInterface $currentUser,
@@ -23,17 +38,17 @@ class FastCommentsSsoService {
     protected EntityTypeManagerInterface $entityTypeManager,
     protected FileUrlGeneratorInterface $fileUrlGenerator,
     protected ModuleHandlerInterface $moduleHandler,
+    protected FastCommentsCredentials $credentials,
   ) {}
 
   /**
    * Build SSO config based on the configured mode.
    *
-   * @return array|null
+   * @return array<string, mixed>|null
    *   SSO config array, or NULL if SSO is disabled.
    */
   public function buildSsoConfig(): ?array {
-    $config = $this->configFactory->get('fastcomments.settings');
-    $sso_mode = $config->get('sso_mode');
+    $sso_mode = $this->getSsoMode();
 
     if ($sso_mode === 'secure') {
       return $this->buildSecureSso();
@@ -52,7 +67,8 @@ class FastCommentsSsoService {
    *   The SSO mode: 'none', 'simple', or 'secure'.
    */
   public function getSsoMode(): string {
-    return $this->configFactory->get('fastcomments.settings')->get('sso_mode') ?: 'none';
+    $mode = $this->configFactory->get('fastcomments.settings')->get('sso_mode');
+    return is_string($mode) && $mode !== '' ? $mode : 'none';
   }
 
   /**
@@ -75,12 +91,11 @@ class FastCommentsSsoService {
   /**
    * Build Secure SSO config using HMAC-SHA256.
    *
-   * @return array
+   * @return array{timestamp: int, loginURL: string, logoutURL: string, userDataJSONBase64?: string, verificationHash?: string}
    *   SSO config with timestamp, verification hash, and user data.
    */
   protected function buildSecureSso(): array {
-    $config = $this->configFactory->get('fastcomments.settings');
-    $api_secret = $config->get('api_secret');
+    $api_secret = $this->credentials->getApiSecret();
     $timestamp = time() * 1000;
 
     $login_url = Url::fromRoute('user.login', [], ['absolute' => TRUE])->toString();
@@ -92,7 +107,7 @@ class FastCommentsSsoService {
       'logoutURL' => $logout_url,
     ];
 
-    if ($this->currentUser->isAuthenticated() && !empty($api_secret)) {
+    if ($this->currentUser->isAuthenticated() && $api_secret !== '') {
       $user_data = [
         'id' => (string) $this->currentUser->id(),
         'email' => $this->currentUser->getEmail(),
@@ -102,7 +117,7 @@ class FastCommentsSsoService {
       ];
 
       $avatar_url = $this->getUserAvatarUrl();
-      if ($avatar_url) {
+      if ($avatar_url !== NULL) {
         $user_data['avatar'] = $avatar_url;
       }
 
@@ -120,7 +135,7 @@ class FastCommentsSsoService {
   /**
    * Build Simple SSO config (client-side user data, no HMAC).
    *
-   * @return array
+   * @return array{loginURL?: string, username?: string, email?: string, avatar?: string}
    *   Simple SSO config with username, email, and avatar for logged-in users,
    *   or loginURL for anonymous users.
    */
@@ -139,7 +154,7 @@ class FastCommentsSsoService {
     ];
 
     $avatar_url = $this->getUserAvatarUrl();
-    if ($avatar_url) {
+    if ($avatar_url !== NULL) {
       $sso['avatar'] = $avatar_url;
     }
 
@@ -155,21 +170,15 @@ class FastCommentsSsoService {
    *   The absolute avatar URL, or NULL if no picture is set.
    */
   protected function getUserAvatarUrl(): ?string {
-    try {
-      /** @var \Drupal\user\UserInterface $user */
-      $user = $this->entityTypeManager->getStorage('user')->load($this->currentUser->id());
-      if ($user && $user->hasField('user_picture') && !$user->get('user_picture')->isEmpty()) {
-        /** @var \Drupal\file\FileInterface $file */
-        $file = $user->get('user_picture')->entity;
-        if ($file) {
-          return $this->fileUrlGenerator->generateAbsoluteString($file->getFileUri());
-        }
-      }
+    $user = $this->entityTypeManager->getStorage('user')->load($this->currentUser->id());
+    if (!$user instanceof UserInterface || !$user->hasField('user_picture') || $user->get('user_picture')->isEmpty()) {
+      return NULL;
     }
-    catch (\Exception $e) {
-      // Silently fail if user picture cannot be loaded.
+    $file = $user->get('user_picture')->entity;
+    if (!$file instanceof FileInterface) {
+      return NULL;
     }
-    return NULL;
+    return $this->fileUrlGenerator->generateAbsoluteString($file->getFileUri());
   }
 
 }

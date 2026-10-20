@@ -1,5 +1,6 @@
 tenant_id: ''
 api_secret: ''
+api_secret_key: ''
 sso_mode: 'none'
 commenting_style: 'comments'
 cdn_url: 'https://cdn.fastcomments.com'
