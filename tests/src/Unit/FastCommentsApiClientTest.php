@@ -75,8 +75,11 @@ class FastCommentsApiClientTest extends UnitTestCase {
     $this->assertSame('/api/v1/pages/by-url-id', $request->getUri()->getPath());
     parse_str($request->getUri()->getQuery(), $query);
     $this->assertSame('drupal-node-1', $query['urlId']);
-    $this->assertSame('secret-1', $query['API_KEY']);
     $this->assertSame('tenant-1', $query['tenantId']);
+    // The secret goes in a header so it can never leak through a logged URL.
+    $this->assertSame('secret-1', $request->getHeaderLine('x-api-key'));
+    $this->assertArrayNotHasKey('API_KEY', $query);
+    $this->assertStringNotContainsString('secret-1', (string) $request->getUri());
   }
 
   /**
@@ -170,7 +173,11 @@ class FastCommentsApiClientTest extends UnitTestCase {
    */
   public function testTransportErrorsAreWrapped(): void {
     $client = $this->createClient();
-    $this->mockHandler->append(new ConnectException('refused', new Request('DELETE', 'https://fc.example.com')));
+    // Guzzle's cURL errors embed the full request URI, so mimic that here to
+    // prove the secret cannot ride along into a logged message.
+    $this->mockHandler->append(function (Request $request) {
+      return new ConnectException('cURL error 7: refused for ' . $request->getUri(), $request);
+    });
 
     try {
       $client->deletePage('p1');
@@ -179,6 +186,8 @@ class FastCommentsApiClientTest extends UnitTestCase {
     catch (FastCommentsApiException $e) {
       $this->assertInstanceOf(ConnectException::class, $e->getPrevious());
       $this->assertStringContainsString('refused', $e->getMessage());
+      $this->assertStringContainsString('tenantId=tenant-1', $e->getMessage());
+      $this->assertStringNotContainsString('secret-1', $e->getMessage());
     }
   }
 

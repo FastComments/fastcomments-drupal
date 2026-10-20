@@ -120,8 +120,9 @@ class FastCommentsApiClient {
    * @param string $path
    *   The API path, starting with a slash.
    * @param array<string, mixed> $options
-   *   Guzzle request options. Any 'query' entries are merged with the
-   *   authentication parameters.
+   *   Guzzle request options. Any 'query' entries are merged with the tenant
+   *   ID; the API secret travels in the x-api-key header so it never appears
+   *   in a URL, and therefore never in a logged transport error.
    *
    * @throws \Drupal\fastcomments\Exception\FastCommentsApiException
    */
@@ -131,10 +132,9 @@ class FastCommentsApiClient {
     }
 
     $query = isset($options['query']) && is_array($options['query']) ? $options['query'] : [];
-    $options['query'] = $query + [
-      'API_KEY' => $this->credentials->getApiSecret(),
-      'tenantId' => $this->credentials->getTenantId(),
-    ];
+    $options['query'] = $query + ['tenantId' => $this->credentials->getTenantId()];
+    $headers = isset($options['headers']) && is_array($options['headers']) ? $options['headers'] : [];
+    $options['headers'] = $headers + ['x-api-key' => $this->credentials->getApiSecret()];
     $options['http_errors'] = FALSE;
 
     try {
