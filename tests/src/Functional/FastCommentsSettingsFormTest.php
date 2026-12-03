@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\fastcomments\Functional;
 
+use Drupal\Core\Url;
 use Drupal\Tests\BrowserTestBase;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -87,6 +88,20 @@ class FastCommentsSettingsFormTest extends BrowserTestBase {
     $this->assertSame('', $this->storedSecret());
     $this->assertSession()->fieldNotExists('api_secret_clear');
     $this->assertSession()->pageTextContains('Not set.');
+  }
+
+  /**
+   * The webhook help links to the US and EU webhook pages.
+   */
+  public function testWebhookHelp(): void {
+    $this->drupalGet('/admin/config/content/fastcomments');
+
+    $this->assertSession()->elementExists('css', 'a[href="https://fastcomments.com/auth/my-account/manage-data/webhooks"]');
+    $this->assertSession()->elementExists('css', 'a[href="https://eu.fastcomments.com/auth/my-account/manage-data/webhooks"]');
+    $this->assertSession()->responseNotContains('my-account/manage-webhooks');
+
+    $this->assertSession()->pageTextContains('enable "Email notifications" above');
+    $this->assertSession()->pageTextContains(Url::fromRoute('fastcomments.webhook')->setAbsolute()->toString());
   }
 
   /**

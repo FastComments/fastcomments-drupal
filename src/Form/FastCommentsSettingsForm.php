@@ -159,7 +159,7 @@ class FastCommentsSettingsForm extends ConfigFormBase {
     $webhookUrl = Url::fromRoute('fastcomments.webhook', [], ['absolute' => TRUE])->toString();
     $form['webhook_url'] = [
       '#type' => 'markup',
-      '#markup' => '<p>' . $this->t('To receive comment notifications, configure this webhook URL in your <a href="https://fastcomments.com/auth/my-account/manage-webhooks" target="_blank">FastComments dashboard</a>: <code>@url</code>', ['@url' => $webhookUrl]) . '</p>',
+      '#markup' => '<p>' . $this->t('To receive comment notifications, enable "Email notifications" above and add this webhook URL in your <a href="https://fastcomments.com/auth/my-account/manage-data/webhooks" target="_blank">FastComments dashboard</a> (or <a href="https://eu.fastcomments.com/auth/my-account/manage-data/webhooks" target="_blank">EU</a>): <code>@url</code>', ['@url' => $webhookUrl]) . '</p>',
     ];
 
     $form['field_setup_help'] = [
