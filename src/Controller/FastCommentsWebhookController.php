@@ -2,7 +2,9 @@
 
 namespace Drupal\fastcomments\Controller;
 
+use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Controller\ControllerBase;
+use Drupal\Core\KeyValueStore\KeyValueExpirableFactoryInterface;
 use Drupal\Core\Mail\MailManagerInterface;
 use Drupal\fastcomments\Service\FastCommentsCredentials;
 use Drupal\user\EntityOwnerInterface;
@@ -17,6 +19,13 @@ use Symfony\Component\HttpFoundation\Request;
 class FastCommentsWebhookController extends ControllerBase {
 
   /**
+   * Seconds after its creation that a comment still counts as new.
+   *
+   * Leaves room for deliveries retried after an outage.
+   */
+  protected const NEW_COMMENT_MAX_AGE = 86400;
+
+  /**
    * Constructs a FastCommentsWebhookController.
    *
    * @param \Drupal\Core\Mail\MailManagerInterface $mailManager
@@ -25,11 +34,17 @@ class FastCommentsWebhookController extends ControllerBase {
    *   The fastcomments logger channel.
    * @param \Drupal\fastcomments\Service\FastCommentsCredentials $credentials
    *   The credentials resolver.
+   * @param \Drupal\Core\KeyValueStore\KeyValueExpirableFactoryInterface $keyValueExpirable
+   *   The expirable key value factory.
+   * @param \Drupal\Component\Datetime\TimeInterface $time
+   *   The time service.
    */
   public function __construct(
     protected MailManagerInterface $mailManager,
     protected LoggerInterface $logger,
     protected FastCommentsCredentials $credentials,
+    protected KeyValueExpirableFactoryInterface $keyValueExpirable,
+    protected TimeInterface $time,
   ) {}
 
   /**
@@ -40,6 +55,8 @@ class FastCommentsWebhookController extends ControllerBase {
       $container->get('plugin.manager.mail'),
       $container->get('logger.channel.fastcomments'),
       $container->get('fastcomments.credentials'),
+      $container->get('keyvalue.expirable'),
+      $container->get('datetime.time'),
     );
   }
 
@@ -110,6 +127,10 @@ class FastCommentsWebhookController extends ControllerBase {
       return new JsonResponse(['status' => 'ok']);
     }
 
+    if (!$this->claimNotification($payload)) {
+      return new JsonResponse(['status' => 'ok']);
+    }
+
     $params = [
       'entity_title' => $entity->label(),
       // commenterName and commentHTML are sanitized by FastComments.
@@ -121,6 +142,34 @@ class FastCommentsWebhookController extends ControllerBase {
     $this->mailManager->mail('fastcomments', 'new_comment', $email, $owner->getPreferredLangcode(), $params);
 
     return new JsonResponse(['status' => 'ok']);
+  }
+
+  /**
+   * Claims the one notification a comment gets.
+   *
+   * Created, updated and deleted webhooks can share a method and a body shape,
+   * and votes count as updates. So only a recent comment that has not been
+   * notified yet counts as new.
+   *
+   * @param array<string, mixed> $payload
+   *   The webhook payload.
+   *
+   * @return bool
+   *   TRUE if the caller should notify.
+   */
+  protected function claimNotification(array $payload): bool {
+    $id = $payload['id'] ?? NULL;
+    $date = $payload['date'] ?? NULL;
+    if (!is_string($id) || $id === '' || !is_string($date)) {
+      return FALSE;
+    }
+    $created = strtotime($date);
+    if ($created === FALSE || $created < $this->time->getRequestTime() - self::NEW_COMMENT_MAX_AGE) {
+      return FALSE;
+    }
+    // Remembered for longer than a comment counts as new.
+    return $this->keyValueExpirable->get('fastcomments.notified')
+      ->setWithExpireIfNotExists($id, TRUE, 2 * self::NEW_COMMENT_MAX_AGE);
   }
 
 }

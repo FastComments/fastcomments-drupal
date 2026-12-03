@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\fastcomments\Functional;
 
+use Drupal\Core\Test\AssertMailTrait;
 use Drupal\Core\Url;
 use Drupal\Tests\BrowserTestBase;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -15,6 +16,8 @@ use Psr\Http\Message\ResponseInterface;
 #[RunTestsInSeparateProcesses]
 class FastCommentsWebhookTest extends BrowserTestBase {
 
+  use AssertMailTrait;
+
   /**
    * {@inheritdoc}
    */
@@ -23,7 +26,7 @@ class FastCommentsWebhookTest extends BrowserTestBase {
   /**
    * {@inheritdoc}
    */
-  protected static $modules = ['fastcomments'];
+  protected static $modules = ['fastcomments', 'node'];
 
   /**
    * Sends a webhook request.
@@ -119,6 +122,68 @@ class FastCommentsWebhookTest extends BrowserTestBase {
     $body = json_encode(['urlId' => 'drupal-nonexistent_type-5']);
     $this->config('fastcomments.settings')->set('email_notifications', TRUE)->save();
     $this->assertSame(200, $this->sendWebhook('PUT', $body, $this->signedHeaders($body, 'webhook-secret'))->getStatusCode());
+  }
+
+  /**
+   * Content authors get one email per comment, whatever events follow.
+   */
+  public function testOneEmailPerComment(): void {
+    $this->config('fastcomments.settings')
+      ->set('api_secret', 'webhook-secret')
+      ->set('email_notifications', TRUE)
+      ->save();
+    $this->drupalCreateContentType(['type' => 'article']);
+    $author = $this->drupalCreateUser();
+    $node = $this->drupalCreateNode(['type' => 'article', 'uid' => $author->id()]);
+    $comment = [
+      'id' => 'comment-1',
+      'urlId' => 'drupal-node-' . $node->id(),
+      'commenterName' => 'Test',
+      'commentHTML' => 'Hello',
+      'date' => gmdate('Y-m-d\TH:i:s.v\Z'),
+    ];
+
+    $this->assertEmails(1, 'PUT', $comment);
+    $mails = $this->getMails();
+    $this->assertSame($author->getEmail(), $mails[0]['to']);
+
+    // Edits, votes and deletes can all arrive as the same PUT.
+    $this->assertEmails(1, 'PUT', ['commentHTML' => 'Edited'] + $comment);
+    $this->assertEmails(1, 'PUT', ['votes' => 3] + $comment);
+    $this->assertEmails(1, 'DELETE', $comment);
+
+    $this->assertEmails(2, 'PUT', ['id' => 'comment-2'] + $comment);
+
+    // A vote on a comment from before the module saw it is not a new comment.
+    $old = ['id' => 'comment-3', 'date' => gmdate('Y-m-d\TH:i:s.v\Z', time() - 172800)] + $comment;
+    $this->assertEmails(2, 'PUT', $old);
+
+    // A delivery retried after a short outage still notifies.
+    $late = ['id' => 'comment-4', 'date' => gmdate('Y-m-d\TH:i:s.v\Z', time() - 43200)] + $comment;
+    $this->assertEmails(3, 'PUT', $late);
+
+    // Without a usable id and date the comment cannot be told from an old one.
+    foreach ([['id' => ['x']], ['id' => ''], ['date' => 'not a date'], ['date' => ['x']], ['date' => NULL]] as $bad) {
+      $this->assertEmails(3, 'PUT', $bad + ['id' => 'comment-5'] + $comment);
+    }
+  }
+
+  /**
+   * Sends a signed webhook and asserts the total number of emails sent.
+   *
+   * @param int $count
+   *   The expected total.
+   * @param string $method
+   *   The HTTP method.
+   * @param array<string, mixed> $payload
+   *   The comment.
+   */
+  protected function assertEmails(int $count, string $method, array $payload): void {
+    $body = json_encode($payload);
+    $this->assertSame(200, $this->sendWebhook($method, $body, $this->signedHeaders($body, 'webhook-secret'))->getStatusCode());
+    // The web request collected the mail, so drop this process's copy.
+    \Drupal::state()->resetCache();
+    $this->assertCount($count, $this->getMails());
   }
 
 }
